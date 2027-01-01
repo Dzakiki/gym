@@ -76,7 +76,13 @@ Fixed after a code review (2027-01-01), covered by tests on a fake camera but al
 1. Try a coached squat on the camera: the explainer, the Android permission prompt, the setup hints (spoken and shown), "Go", counting, leaving the app mid-set and coming back.
 2. Check the setup limits on real people (`SetupLimits`): the side-on shoulder ratio (≤ 0.55) is the likeliest to be wrong, since ML Kit places the far shoulder roughly.
 3. Check that the screen stays on through a set, a plank started from standing, and the picture with the phone in landscape.
-4. Record real fixtures (keypoints, maybe clips) to tune the exercise thresholds.
+4. Record real sets to tune the exercise thresholds (see below).
+
+**Recording real sets** (design: `docs/superpowers/specs/2027-01-01-pose-recording-design.md`; not yet tried on the phone):
+
+1. Profile → Camera test → choose the exercise → Record poses. Walk into place, do the set, come back, Stop and save, and enter the real count (seconds for a plank).
+2. `adb pull /sdcard/Android/data/com.dzakiki.formcoach/files/recordings .` in the repo folder. `recordings/` is ignored by git: it holds a real person's movement and the repo is public.
+3. `dart run tool/replay_recordings.dart recordings` shows counted against real, what held setup up, and each rep's measurements. Change a limit, run it again.
 
 ## Try the app on your phone
 

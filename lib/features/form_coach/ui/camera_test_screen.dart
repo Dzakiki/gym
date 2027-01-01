@@ -9,6 +9,8 @@ import 'package:formcoach/features/form_coach/camera/frame_stats.dart';
 import 'package:formcoach/features/form_coach/engine/body_side.dart';
 import 'package:formcoach/features/form_coach/engine/geometry.dart';
 import 'package:formcoach/features/form_coach/pose/pose.dart';
+import 'package:formcoach/features/form_coach/recording/pose_recorder.dart';
+import 'package:formcoach/features/form_coach/ui/pose_recorder_panel.dart';
 import 'package:formcoach/features/form_coach/ui/skeleton_painter.dart';
 
 /// A developer screen that shows the live camera with the detected body on
@@ -29,6 +31,7 @@ class _CameraTestScreenState extends ConsumerState<CameraTestScreen> {
   CameraLensDirection _lens = CameraLensDirection.back;
   bool _recording = false;
   String? _recordingResult;
+  final _poses = PoseRecorder();
 
   @override
   void initState() {
@@ -53,9 +56,10 @@ class _CameraTestScreenState extends ConsumerState<CameraTestScreen> {
         _source = source;
         _error = null;
       });
-      _subscription = source.frames().listen(
-        (frame) => setState(() => _frame = frame),
-      );
+      _subscription = source.frames().listen((frame) {
+        _poses.add(frame);
+        setState(() => _frame = frame);
+      });
     } on Object catch (error) {
       if (mounted) setState(() => _error = error);
     }
@@ -118,10 +122,16 @@ class _CameraTestScreenState extends ConsumerState<CameraTestScreen> {
       appBar: AppBar(
         title: const Text('Camera test'),
         actions: [
-          IconButton(
-            tooltip: 'Switch camera',
-            icon: const Icon(Icons.cameraswitch_outlined),
-            onPressed: source == null || _recording ? null : _flip,
+          ListenableBuilder(
+            listenable: _poses,
+            builder: (context, _) => IconButton(
+              tooltip: 'Switch camera',
+              icon: const Icon(Icons.cameraswitch_outlined),
+              // Not while recording poses: a new camera restarts the clock.
+              onPressed: source == null || _recording || _poses.isRecording
+                  ? null
+                  : _flip,
+            ),
           ),
         ],
       ),
@@ -154,6 +164,10 @@ class _CameraTestScreenState extends ConsumerState<CameraTestScreen> {
                 frame: _frame,
                 previewSize: source.controller.value.previewSize,
               ),
+            ),
+            PoseRecorderPanel(
+              recorder: _poses,
+              camera: source.isFrontCamera ? 'front' : 'back',
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
