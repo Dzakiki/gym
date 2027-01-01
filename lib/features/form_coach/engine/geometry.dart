@@ -76,3 +76,7 @@ double heightAboveLine(Vec2 point, {required Vec2 from, required Vec2 to}) {
   if (up.y > 0) up = up * -1;
   return (point - from).dot(up) / length;
 }
+
+/// True when the line from [a] to [b] is closer to level than to upright,
+/// as the shoulder-to-ankle line is when someone is down on the floor.
+bool isNearlyLevel(Vec2 a, Vec2 b) => (a.y - b.y).abs() <= (a.x - b.x).abs();

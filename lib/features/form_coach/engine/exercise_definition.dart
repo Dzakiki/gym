@@ -57,6 +57,7 @@ class ExerciseDefinition {
     required this.rules,
     required this.partialRepCue,
     required this.measure,
+    this.onFloor = false,
   }) : hold = null;
 
   /// A time-based exercise judged by [hold] instead of by repetitions.
@@ -66,6 +67,7 @@ class ExerciseDefinition {
     required this.view,
     required this.measure,
     required HoldSpec this.hold,
+    this.onFloor = false,
   }) : primaryMetric = '',
        repConfig = const RepMachineConfig(downThreshold: 0, upThreshold: 1),
        rules = const [],
@@ -75,6 +77,10 @@ class ExerciseDefinition {
   final String key;
   final String name;
   final CameraView view;
+
+  /// True for exercises done face down on the floor. The set then only starts
+  /// once the athlete is down, not while they are still standing.
+  final bool onFloor;
 
   /// The measurement that drives rep counting. It is high at the start
   /// position and low at the bottom.

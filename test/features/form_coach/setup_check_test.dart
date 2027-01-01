@@ -11,6 +11,7 @@ import 'package:formcoach/features/form_coach/engine/geometry.dart';
 import 'package:formcoach/features/form_coach/engine/setup_check.dart';
 import 'package:formcoach/features/form_coach/exercises/jumping_jack.dart';
 import 'package:formcoach/features/form_coach/exercises/plank.dart';
+import 'package:formcoach/features/form_coach/exercises/pushup.dart';
 import 'package:formcoach/features/form_coach/exercises/registry.dart';
 import 'package:formcoach/features/form_coach/exercises/squat.dart';
 import 'package:formcoach/features/form_coach/pose/pose.dart';
@@ -137,6 +138,17 @@ void main() {
       expect(check.problemIn(_frame(0, points)), isNull);
     });
 
+    test('floor exercises wait until the athlete is down', () {
+      for (final definition in [plank, pushup]) {
+        final floor = SetupCheck(definition: definition);
+        expect(
+          floor.problemIn(_frame(0, _standing(), width: 1)),
+          SetupProblem.getDown,
+          reason: definition.key,
+        );
+      }
+    });
+
     test('a plank lying across the picture is judged by its width', () {
       final planks = SetupCheck(definition: plank);
       // Only 16% of the height, but most of a square picture's width.
@@ -221,5 +233,9 @@ void main() {
   test('the instruction names the view the exercise needs', () {
     expect(setupInstruction(squat.view), contains('side-on'));
     expect(setupInstruction(jumpingJack.view), contains('face it'));
+    expect(
+      setupInstruction(plank.view, onFloor: plank.onFloor),
+      contains('get down'),
+    );
   });
 }

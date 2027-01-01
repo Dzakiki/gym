@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:formcoach/features/form_coach/demo/jumping_jack_synth.dart';
 import 'package:formcoach/features/form_coach/demo/plank_synth.dart';
 import 'package:formcoach/features/form_coach/engine/body_side.dart';
 import 'package:formcoach/features/form_coach/engine/coach_session.dart';
@@ -70,6 +71,15 @@ void main() {
       for (final metric in right.keys) {
         expect(left[metric], closeTo(right[metric]!, 1e-9), reason: metric);
       }
+    });
+
+    test('standing up is not a plank', () {
+      final standing = PoseFrame(
+        timestamp: Duration.zero,
+        points: jumpingJackPose(openness: 0),
+      );
+
+      expect(measurePlank(standing, BodySide.left), isNull);
     });
 
     test('returns null when a needed landmark is missing', () {
