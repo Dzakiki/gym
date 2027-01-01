@@ -24,7 +24,10 @@ enum SetupProblem {
   turnSideOn('Turn side-on to the camera'),
 
   /// A front-view exercise is filmed from the side.
-  faceCamera('Face the camera');
+  faceCamera('Face the camera'),
+
+  /// A floor exercise is about to start while the athlete is upright.
+  getDown('Get down into position');
 
   const SetupProblem(this.hint);
 
@@ -173,6 +176,7 @@ class SetupCheck {
           break;
       }
     }
+    if (definition.onFloor && _isUpright(reliable)) return SetupProblem.getDown;
     final measurable = BodySide.values.any(
       (side) => definition.measure(reliable, side) != null,
     );
@@ -184,6 +188,12 @@ class SetupCheck {
 
     return null;
   }
+
+  static bool _isUpright(PoseFrame frame) => BodySide.values.any((side) {
+    final shoulder = frame.position(side.shoulder);
+    final ankle = frame.position(side.ankle);
+    return shoulder != null && ankle != null && !isNearlyLevel(shoulder, ankle);
+  });
 
   /// How much of the picture the body fills: its height over the picture's
   /// height, or its width over the picture's width when that is larger (as
@@ -235,11 +245,15 @@ class SetupCheck {
 }
 
 /// What to tell the athlete before a set, by the view the exercise needs.
-String setupInstruction(CameraView view) => switch (view) {
-  CameraView.side =>
-    'Prop the phone up 2 to 3 m away and stand side-on to it, '
-        'with your whole body in view.',
-  CameraView.front =>
-    'Prop the phone up 2 to 3 m away and face it, '
-        'with your whole body in view.',
-};
+String setupInstruction(CameraView view, {bool onFloor = false}) =>
+    switch (view) {
+      CameraView.side when onFloor =>
+        'Prop the phone up low, 2 to 3 m away, and get down side-on to it, '
+            'with your whole body in view.',
+      CameraView.side =>
+        'Prop the phone up 2 to 3 m away and stand side-on to it, '
+            'with your whole body in view.',
+      CameraView.front =>
+        'Prop the phone up 2 to 3 m away and face it, '
+            'with your whole body in view.',
+    };

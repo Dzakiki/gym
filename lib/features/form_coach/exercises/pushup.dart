@@ -62,6 +62,7 @@ final pushup = ExerciseDefinition(
   key: 'pushup',
   name: 'Push-up',
   view: CameraView.side,
+  onFloor: true,
   primaryMetric: PushupMetric.elbowAngle,
   repConfig: const RepMachineConfig(downThreshold: 90, upThreshold: 150),
   partialRepCue: 'Go lower',

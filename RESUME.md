@@ -69,11 +69,14 @@ Workout tracking: **done and tagged `v0.1.0`**. Notes from the phone run:
 
 **Camera coaching is wired up but not yet tried on the phone.** The coach screen now opens the camera (`CoachInput.camera`; tests default to the demo through `defaultCoachInputProvider`). Start runs `SetupCheck` (`CoachStatus.settingUp`) and the set begins once the athlete has been placed right for 1 s; session timestamps count from that moment.
 
+Fixed after a code review (2027-01-01), covered by tests on a fake camera but also not yet tried on the phone: the screen stays on during a set (`screen_awake.dart`, `wakelock_plus`); push-ups and planks (`onFloor`) only start once the athlete is down, and standing no longer counts as plank time; all camera opening and closing goes through `_syncCamera` in the coach screen; the picture fits the screen in landscape; iOS has its camera usage text.
+
 **Next up (needs the phone plugged in, unlocked, USB debugging on):**
 
 1. Try a coached squat on the camera: the explainer, the Android permission prompt, the setup hints (spoken and shown), "Go", counting, leaving the app mid-set and coming back.
 2. Check the setup limits on real people (`SetupLimits`): the side-on shoulder ratio (≤ 0.55) is the likeliest to be wrong, since ML Kit places the far shoulder roughly.
-3. Record real fixtures (keypoints, maybe clips) to tune the exercise thresholds.
+3. Check that the screen stays on through a set, a plank started from standing, and the picture with the phone in landscape.
+4. Record real fixtures (keypoints, maybe clips) to tune the exercise thresholds.
 
 ## Try the app on your phone
 
@@ -121,7 +124,7 @@ Commit messages end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com
 
 - The database is at schema version 2. Any table added later needs an `onUpgrade` step in `AppDatabase.migration` (see the v2 one) and a test like `test/data/local/migration_test.dart`.
 
-- `coachEngineVersion` (in `coach_result.dart`) is stored with every saved analysis; bump it whenever a rule or threshold changes in a way that alters scores (it is 2 since the squat heel-lift rule).
+- `coachEngineVersion` (in `coach_result.dart`) is stored with every saved analysis; bump it whenever a rule or threshold changes in a way that alters scores (it is 3 since standing stopped counting as plank time).
 
 - The rest timer counts down to a fixed end time read from `clockProvider` (not by counting ticks), so it is right after the phone paused the app. `clockProvider` reads `package:clock`, so `fakeAsync` and widget tests move it with their fake timers. While the app is hidden, `RestAlarm` (`rest_alarm.dart`) schedules a local notification for the end of the rest; it is cancelled when the app comes back. Tests use `SilentRestAlarm` (the harness overrides it).
 

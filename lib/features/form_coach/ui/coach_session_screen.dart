@@ -9,12 +9,12 @@ import 'package:formcoach/features/form_coach/camera/camera_pose_source.dart';
 import 'package:formcoach/features/form_coach/coach_controller.dart';
 import 'package:formcoach/features/form_coach/coach_input.dart';
 import 'package:formcoach/features/form_coach/coach_result_builder.dart';
-import 'package:formcoach/features/form_coach/engine/body_side.dart';
 import 'package:formcoach/features/form_coach/engine/cue_manager.dart';
 import 'package:formcoach/features/form_coach/engine/exercise_definition.dart';
 import 'package:formcoach/features/form_coach/engine/rep_scorer.dart';
 import 'package:formcoach/features/form_coach/engine/setup_check.dart';
 import 'package:formcoach/features/form_coach/exercises/registry.dart';
+import 'package:formcoach/features/form_coach/screen_awake.dart';
 import 'package:formcoach/features/form_coach/ui/set_summary.dart';
 import 'package:formcoach/features/form_coach/ui/skeleton_painter.dart';
 import 'package:formcoach/features/settings/settings_providers.dart';
@@ -60,124 +60,148 @@ class _CoachView extends ConsumerStatefulWidget {
 /// Owns the camera: opens it (after explaining why, the first time), lets
 /// it go while the app is in the background, and hands it to the controller
 /// for each set.
+///
+/// Nothing opens or closes the camera directly. Changes only set what is
+/// wanted ([_input], [_lens], [_suspended]...) and call [_syncCamera].
 class _CoachViewState extends ConsumerState<_CoachView>
     with WidgetsBindingObserver {
   late CoachInput _input;
   CameraLensDirection _lens = CameraLensDirection.back;
   CameraPoseSource? _camera;
+
+  /// Which way [_camera] was asked to face.
+  CameraLensDirection? _cameraLens;
   Object? _cameraError;
   bool _explaining = false;
-  bool _opening = false;
 
-  /// The camera was let go because the app went to the background.
+  /// The app is in the background, where the camera must not be held.
   bool _suspended = false;
+  bool _syncing = false;
+  bool _disposed = false;
+  late final Future<void> Function(bool keepAwake) _keepScreenAwake;
 
   String get _key => widget.definition.key;
 
   CoachController get _controller =>
       ref.read(coachControllerProvider(_key).notifier);
 
+  bool get _cameraWanted =>
+      !_disposed && !_suspended && !_explaining && _input == CoachInput.camera;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _keepScreenAwake = ref.read(screenAwakeProvider);
     _input = ref.read(defaultCoachInputProvider);
     if (_input == CoachInput.camera) _prepareCamera();
   }
 
   @override
   void dispose() {
+    _disposed = true;
     WidgetsBinding.instance.removeObserver(this);
-    unawaited(_closeCamera());
+    unawaited(_syncCamera());
+    unawaited(_keepScreenAwake(false));
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
-    if (_input != CoachInput.camera) return;
     switch (lifecycle) {
       case AppLifecycleState.hidden || AppLifecycleState.paused:
-        if (_camera == null && !_opening) return;
+        if (_suspended) return;
         _suspended = true;
-        _controller.stop();
-        unawaited(_closeCamera());
-        setState(() {});
+        if (_input == CoachInput.camera) _controller.stop();
+        unawaited(_syncCamera());
       case AppLifecycleState.resumed:
         if (!_suspended) return;
         _suspended = false;
-        unawaited(_openCamera());
+        unawaited(_syncCamera());
       case AppLifecycleState.inactive || AppLifecycleState.detached:
         // Inactive also happens while the permission dialog is up.
         break;
     }
   }
 
+  /// Opens, closes or swaps the camera until it matches what is wanted.
+  ///
+  /// Opening and closing take a while, and what is wanted can change
+  /// meanwhile, so it is looked at again after every step. Only one run is
+  /// active at a time; calls during a run are picked up by it.
+  Future<void> _syncCamera() async {
+    if (_syncing) return;
+    _syncing = true;
+    try {
+      while (true) {
+        final camera = _camera;
+        if (camera != null && (!_cameraWanted || _cameraLens != _lens)) {
+          _camera = null;
+          _refresh();
+          await camera.dispose();
+        } else if (camera == null && _cameraWanted && _cameraError == null) {
+          final lens = _lens;
+          try {
+            _camera = await ref.read(openCameraProvider)(lens);
+            _cameraLens = lens;
+          } on Object catch (error) {
+            // A failure nobody is waiting for any more does not matter.
+            if (_cameraWanted && lens == _lens) _cameraError = error;
+          }
+          _refresh();
+        } else {
+          return;
+        }
+      }
+    } finally {
+      _syncing = false;
+    }
+  }
+
+  void _refresh() {
+    if (!_disposed) setState(() {});
+  }
+
   /// Explains the camera the first time, otherwise opens it.
   void _prepareCamera() {
-    if (ref.read(settingsStoreProvider).cameraExplained) {
-      unawaited(_openCamera());
-    } else {
-      _explaining = true;
-    }
+    _explaining = !ref.read(settingsStoreProvider).cameraExplained;
+    unawaited(_syncCamera());
   }
 
   Future<void> _acceptExplanation() async {
-    setState(() => _explaining = false);
     await ref.read(settingsStoreProvider).setCameraExplained();
-    await _openCamera();
+    if (_disposed) return;
+    setState(() => _explaining = false);
+    await _syncCamera();
   }
 
-  Future<void> _openCamera() async {
-    if (_opening) return;
-    setState(() {
-      _opening = true;
-      _cameraError = null;
-    });
-    try {
-      final camera = await ref.read(openCameraProvider)(_lens);
-      if (!mounted || _suspended || _input != CoachInput.camera) {
-        await camera.dispose();
-        return;
-      }
-      setState(() => _camera = camera);
-    } on Object catch (error) {
-      if (mounted) setState(() => _cameraError = error);
-    } finally {
-      if (mounted) setState(() => _opening = false);
-    }
+  void _retryCamera() {
+    setState(() => _cameraError = null);
+    unawaited(_syncCamera());
   }
 
-  Future<void> _closeCamera() async {
-    final camera = _camera;
-    _camera = null;
-    await camera?.dispose();
-  }
-
-  Future<void> _switchLens() async {
-    await _closeCamera();
+  void _switchLens() {
     setState(() {
       _lens = _lens == CameraLensDirection.back
           ? CameraLensDirection.front
           : CameraLensDirection.back;
     });
-    await _openCamera();
+    unawaited(_syncCamera());
   }
 
-  Future<void> _switchInput() async {
+  void _switchInput() {
     _controller.stop();
-    final toCamera = _input == CoachInput.demo;
     setState(() {
-      _input = toCamera ? CoachInput.camera : CoachInput.demo;
       _cameraError = null;
       _explaining = false;
+      if (_input == CoachInput.demo) {
+        _input = CoachInput.camera;
+        _prepareCamera();
+      } else {
+        _input = CoachInput.demo;
+        unawaited(_syncCamera());
+      }
     });
-    if (toCamera) {
-      _prepareCamera();
-      setState(() {});
-    } else {
-      await _closeCamera();
-      if (mounted) setState(() {});
-    }
   }
 
   void _start() {
@@ -194,6 +218,14 @@ class _CoachViewState extends ConsumerState<_CoachView>
   Widget build(BuildContext context) {
     final definition = widget.definition;
     final state = ref.watch(coachControllerProvider(_key));
+    ref.listen(
+      coachControllerProvider(_key).select(
+        (s) =>
+            s.status == CoachStatus.settingUp ||
+            s.status == CoachStatus.running,
+      ),
+      (_, active) => unawaited(_keepScreenAwake(active)),
+    );
     final idle =
         state.status == CoachStatus.ready ||
         state.status == CoachStatus.finished;
@@ -201,6 +233,10 @@ class _CoachViewState extends ConsumerState<_CoachView>
     final setLogId = widget.setLogId;
     final camera = _camera;
     final canStart = !usingCamera || camera != null;
+    // A finished set keeps its buttons, or its results could not be saved.
+    final showControls =
+        state.status == CoachStatus.finished ||
+        !(_explaining || (usingCamera && _cameraError != null));
 
     return Scaffold(
       appBar: AppBar(
@@ -221,30 +257,32 @@ class _CoachViewState extends ConsumerState<_CoachView>
           ),
         ],
       ),
-      body: ListView(
-        children: [
-          _picture(context, state, definition),
-          if (state.status == CoachStatus.finished)
-            if (definition.isHold)
-              HoldSummary(holdTime: state.holdTime, score: state.holdScore)
-            else
-              SetSummary(reps: state.reps, partialCount: state.partialCount),
-          if (state.status == CoachStatus.ready)
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(
-                usingCamera
-                    ? '${setupInstruction(definition.view)} '
-                          'The video stays on your phone.'
-                    : 'Demo mode: a simulated person is shown instead of '
-                          'the camera.',
+      body: LayoutBuilder(
+        builder: (context, constraints) => ListView(
+          children: [
+            _picture(state, definition, constraints.maxHeight),
+            if (state.status == CoachStatus.finished)
+              if (definition.isHold)
+                HoldSummary(holdTime: state.holdTime, score: state.holdScore)
+              else
+                SetSummary(reps: state.reps, partialCount: state.partialCount),
+            if (state.status == CoachStatus.ready)
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  usingCamera
+                      ? '${setupInstruction(definition.view, onFloor: definition.onFloor)} '
+                            'The video stays on your phone.'
+                      : 'Demo mode: a simulated person is shown instead of '
+                            'the camera.',
+                ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
       // Pinned below the list so the buttons (and Save) are always in reach,
       // however long the summary is, and clear of the system gesture bar.
-      bottomNavigationBar: _explaining || (usingCamera && _cameraError != null)
+      bottomNavigationBar: !showControls
           ? null
           : SafeArea(
               child: Padding(
@@ -269,43 +307,56 @@ class _CoachViewState extends ConsumerState<_CoachView>
     );
   }
 
+  /// The picture is at most [maxHeight] high, so its hints stay on the
+  /// screen: nobody can scroll from where they exercise.
   Widget _picture(
-    BuildContext context,
     CoachState state,
     ExerciseDefinition definition,
+    double maxHeight,
   ) {
-    final overlay = _Overlay(state: state, isHold: definition.isHold);
-    if (_input == CoachInput.demo) {
-      return AspectRatio(
-        aspectRatio: 1,
-        child: ColoredBox(color: Colors.black, child: overlay),
-      );
-    }
     if (_explaining) {
       return _CameraExplainer(
-        view: definition.view,
+        instruction: setupInstruction(
+          definition.view,
+          onFloor: definition.onFloor,
+        ),
         onContinue: _acceptExplanation,
         onUseDemo: _switchInput,
       );
     }
-    if (_cameraError case final error?) {
+    final error = _cameraError;
+    if (error != null) {
       return _CameraProblem(
         error: error,
-        onRetry: _openCamera,
+        onRetry: _retryCamera,
         onUseDemo: _switchInput,
       );
     }
+    final overlay = _Overlay(state: state, isHold: definition.isHold);
     final camera = _camera;
-    if (camera == null) {
-      return const AspectRatio(
+    final Widget picture;
+    if (_input == CoachInput.camera && camera != null) {
+      picture = CameraPreview(
+        camera.controller,
+        child: ClipRect(child: overlay),
+      );
+    } else {
+      picture = AspectRatio(
         aspectRatio: 1,
         child: ColoredBox(
           color: Colors.black,
-          child: Center(child: CircularProgressIndicator()),
+          child: _input == CoachInput.demo
+              ? overlay
+              : const Center(child: CircularProgressIndicator()),
         ),
       );
     }
-    return CameraPreview(camera.controller, child: ClipRect(child: overlay));
+    return Center(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxHeight),
+        child: picture,
+      ),
+    );
   }
 }
 
@@ -335,12 +386,12 @@ Future<void> _saveResults(
 /// Why the coach needs the camera, shown before Android asks for it.
 class _CameraExplainer extends StatelessWidget {
   const _CameraExplainer({
-    required this.view,
+    required this.instruction,
     required this.onContinue,
     required this.onUseDemo,
   });
 
-  final CameraView view;
+  final String instruction;
   final VoidCallback onContinue;
   final VoidCallback onUseDemo;
 
@@ -371,7 +422,7 @@ class _CameraExplainer extends StatelessWidget {
             style: theme.textTheme.bodyLarge,
           ),
           const SizedBox(height: 8),
-          Text(setupInstruction(view), style: theme.textTheme.bodyLarge),
+          Text(instruction, style: theme.textTheme.bodyLarge),
           const SizedBox(height: 24),
           FilledButton(onPressed: onContinue, child: const Text('Continue')),
           const SizedBox(height: 8),

@@ -24,7 +24,7 @@ abstract final class PlankLimits {
 }
 
 /// Measures a side-view plank frame, or returns null if a needed landmark is
-/// missing.
+/// missing or the athlete is not down on the floor.
 Metrics? measurePlank(PoseFrame frame, BodySide side) {
   final shoulder = frame.position(side.shoulder);
   final elbow = frame.position(side.elbow);
@@ -33,6 +33,8 @@ Metrics? measurePlank(PoseFrame frame, BodySide side) {
   if (shoulder == null || elbow == null || hip == null || ankle == null) {
     return null;
   }
+  // Standing straight would otherwise look like perfect form.
+  if (!isNearlyLevel(shoulder, ankle)) return null;
   final length = shoulder.distanceTo(ankle);
   if (length == 0) return null;
 
@@ -47,6 +49,7 @@ final plank = ExerciseDefinition.hold(
   key: 'plank',
   name: 'Plank',
   view: CameraView.side,
+  onFloor: true,
   measure: measurePlank,
   hold: HoldSpec(
     checks: [
